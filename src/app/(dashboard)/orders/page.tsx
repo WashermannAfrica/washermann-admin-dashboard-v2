@@ -14,8 +14,45 @@ import { apiErr } from '@/lib/apiError';
 import { formatDate, formatDateTime } from '@/lib/utils';
 import type { ApiResponse, Paginated } from '@/types';
 import type { AdminAnalytics, Order, OrderTimelineEntry } from '@/types/ops';
+import { Modal } from '@/components/ui/Modal';
+import { Textarea } from '@/components/ui/Input';
+import { EntitySearchSelect } from '@/components/ui/EntitySearchSelect';
 
 const naira = (n: number | null) => `₦${Number(n ?? 0).toLocaleString()}`;
+
+/** The order's frozen ₦-per-WP rate, derived from its own snapshot (internally
+ *  consistent with how the rest of the order shows ₦). Null if not derivable. */
+const wpToNgn = (
+  wp: number | null | undefined,
+  order: Pick<Order, 'nairaEquivalentSnapshot' | 'totalWP'>,
+): number | null => {
+  if (wp == null) return null;
+  const r =
+    order.nairaEquivalentSnapshot != null && order.totalWP > 0
+      ? order.nairaEquivalentSnapshot / order.totalWP
+      : null;
+  return r == null ? null : Math.round(wp * r);
+};
+
+/** A WP figure with its ₦ equivalent beside it (pass `exactNgn` for the total). */
+function WpNgn({
+  wp,
+  order,
+  exactNgn,
+}: {
+  wp: number | null | undefined;
+  order: Pick<Order, 'nairaEquivalentSnapshot' | 'totalWP'>;
+  exactNgn?: number | null;
+}) {
+  if (wp == null) return null;
+  const ngn = exactNgn ?? wpToNgn(wp, order);
+  return (
+    <>
+      {wp.toLocaleString()} pts
+      {ngn != null && <span className="ml-1 text-xs text-faint">· {naira(ngn)}</span>}
+    </>
+  );
+}
 const pretty = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 const prettyFlow = (f?: string) =>
   f === 'logistics_delivery' ? 'Logistics · Delivery'
@@ -40,6 +77,38 @@ export default function OrdersPage() {
   const [status, setStatus] = useState<string | null>(null);
   const [service, setService] = useState<string | null>(null);
   const [flow, setFlow] = useState<string | null>(null);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [adminActionsOpen, setAdminActionsOpen] = useState(false);
+
+
+  type VendorLite = { id: string; businessName: string | null; user?: { fullName?: string; email?: string } };
+type RepLite = {
+  id: string;
+  phone?: string | null;
+  user?: { fullName?: string; email?: string };
+};
+
+type AdminActionType = 'status' | 'vendor' | 'rep';
+
+const [actionType, setActionType] = useState<AdminActionType>('status');
+const [newStatus, setNewStatus] = useState('');
+const [vendorId, setVendorId] = useState('');
+const [repId, setRepId] = useState('');
+
+const vendorLabel = (v: VendorLite) =>
+  v.businessName || v.user?.fullName || v.id;
+
+const vendorSub = (v: VendorLite) =>
+  v.businessName && v.user?.fullName
+    ? v.user.fullName
+    : v.user?.email;
+
+const repLabel = (r: RepLite) =>
+  r.user?.fullName || r.id;
+
+const repSub = (r: RepLite) =>
+  r.phone || r.user?.email || undefined;
 
   const load = useCallback(() => {
     setLoading(true);
@@ -48,13 +117,15 @@ export default function OrdersPage() {
     if (status) params.set('status', status);
     if (service) params.set('serviceType', service);
     if (flow) params.set('flow', flow);
+    if (dateFrom) params.set('from', dateFrom);
+    if (dateTo) params.set('to', dateTo);
     if (sort) { params.set('sortBy', sort.by); params.set('sortDir', sort.dir); }
     api
       .get<Paginated<Order>>(`/orders?${params.toString()}`)
       .then((res) => { setOrders(res.data.data); setTotal(res.data.meta.total); })
       .catch((err) => setError(apiErr(err)))
       .finally(() => setLoading(false));
-  }, [search, page, status, service, flow, sort]);
+  }, [search, page, status, service, flow, dateFrom, dateTo, sort]);
 
   useEffect(load, [load]);
 
@@ -75,6 +146,50 @@ export default function OrdersPage() {
       .catch(() => setTimeline([]));
   }, [selected]);
 
+  async function submitAdminAction() {
+  if (!selected) return;
+
+  setBusy(true);
+  setError('');
+
+  try {
+    switch (actionType) {
+      case 'status':
+        // Call the backend's admin status-update endpoint.
+        // Send { status: newStatus } using its expected method.
+         if (!newStatus) return;
+        break;
+
+      case 'vendor':
+        // Call the backend's vendor-assignment endpoint.
+        // Send { vendorId } using its expected method.
+         if (!vendorId) return;
+
+      await api.post(
+        `/assignment/orders/${selected.id}/assign/vendor/${vendorId}`,
+      );
+        break;
+
+      case 'rep':
+        // Call the backend's rep-assignment endpoint.
+        // Send { repId } using its expected method.
+         if (!repId) return;
+
+      await api.post(
+        `/assignment/orders/${selected.id}/assign/rep/${repId}`,
+      );
+        break;
+    }
+
+    setAdminActionsOpen(false);
+    setSelected(null);
+    load();
+  } catch (err) {
+    setError(apiErr(err));
+  } finally {
+    setBusy(false);
+  }
+}
   async function complete(o: Order) {
     setBusy(true);
     try {
@@ -175,6 +290,8 @@ export default function OrdersPage() {
             if (label === 'Type') setFlow(v);
             setPage(1);
           }}
+          dateRange={{ field: (o) => o.createdAt, label: 'Created' }}
+          onDateRange={(from, to) => { setDateFrom(from ?? ''); setDateTo(to ?? ''); setPage(1); }}
           filters={[
             { label: 'Status', options: ['paid', 'broadcasting_rep', 'rep_assigned', 'broadcasting_vendor', 'vendor_assigned', 'scheduled', 'picked_up', 'with_vendor', 'in_progress', 'ready_for_delivery', 'out_for_delivery', 'delivered', 'completed', 'cancelled', 'disputed'] },
             { label: 'Service', options: ['wash_fold', 'wash_iron'] },
@@ -211,7 +328,7 @@ export default function OrdersPage() {
                     <p className="mt-1 text-xs text-faint">{formatDateTime(selected.createdAt)}</p>
                   </div>
                   {!TERMINAL.includes(selected.status) && (
-                    <Button size="sm" loading={busy} onClick={() => complete(selected)}>
+                    <Button size="sm" loading={busy} onClick={() => setAdminActionsOpen(true)}>
                       <Plus size={14} /> Actions
                     </Button>
                   )}
@@ -252,6 +369,20 @@ export default function OrdersPage() {
                     <dt className="text-faint">Area</dt>
                     <dd className="font-medium text-ink">{selected.areaName ?? '—'}</dd>
                   </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <dt className="text-faint">Washerman</dt>
+                    <dd className="text-right font-medium text-ink">
+                      {selected.vendorName ?? '—'}
+                      {selected.vendorPhone && <span className="text-faint"> ({selected.vendorPhone})</span>}
+                    </dd>
+                  </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <dt className="text-faint">Wash-rep</dt>
+                    <dd className="text-right font-medium text-ink">
+                      {selected.repName ?? '—'}
+                      {selected.repPhone && <span className="text-faint"> ({selected.repPhone})</span>}
+                    </dd>
+                  </div>
                 </dl>
 
                 <div className="my-4 border-t border-dashed border-line" />
@@ -282,6 +413,44 @@ export default function OrdersPage() {
                     </div>
                   </div>
                 )}
+
+                {/* payment breakdown (quoted composition) */}
+                {selected.pricingSnapshot && (
+                  <div className="mt-4 rounded-2xl bg-section p-4">
+                    <p className="text-sm font-bold text-ink">Payment Breakdown</p>
+                    <p className="mt-0.5 text-xs text-faint">Charged in WashPoints · ₦ shown at this order’s frozen rate.</p>
+                    <dl className="mt-2 space-y-1.5 text-sm">
+                      {(selected.pricingSnapshot.subtotalWP ?? selected.pricingSnapshot.charges?.baseWP) != null && (
+                        <div className="flex items-center justify-between"><dt className="text-faint">Items subtotal</dt><dd className="font-medium text-ink"><WpNgn wp={selected.pricingSnapshot.subtotalWP ?? selected.pricingSnapshot.charges?.baseWP} order={selected} /></dd></div>
+                      )}
+                      {selected.pricingSnapshot.charges?.commissionWP != null && (
+                        <div className="flex items-center justify-between"><dt className="text-faint">Wash-rep commission</dt><dd className="font-medium text-ink"><WpNgn wp={selected.pricingSnapshot.charges.commissionWP} order={selected} /></dd></div>
+                      )}
+                      {(selected.pricingSnapshot.charges?.vatWP ?? selected.pricingSnapshot.vatWP) != null && (
+                        <div className="flex items-center justify-between"><dt className="text-faint">VAT</dt><dd className="font-medium text-ink"><WpNgn wp={selected.pricingSnapshot.charges?.vatWP ?? selected.pricingSnapshot.vatWP} order={selected} /></dd></div>
+                      )}
+                      {(selected.pricingSnapshot.transportWP ?? selected.transportEstimateWp) != null && (
+                        <div className="flex items-center justify-between"><dt className="text-faint">Transport / mobility</dt><dd className="font-medium text-ink"><WpNgn wp={selected.pricingSnapshot.transportWP ?? selected.transportEstimateWp} order={selected} /></dd></div>
+                      )}
+                      <div className="mt-1 flex items-center justify-between border-t border-dashed border-line pt-1.5">
+                        <dt className="font-semibold text-ink">Total</dt>
+                        <dd className="font-bold text-ink"><WpNgn wp={selected.totalWP} order={selected} exactNgn={selected.nairaEquivalentSnapshot} /></dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
+
+                {/* settlement split (locked at garment-log / completion) */}
+                {(selected.vendorShareWP || selected.repShareWP || selected.platformShareWP) ? (
+                  <div className="mt-4 rounded-2xl bg-section p-4">
+                    <p className="text-sm font-bold text-ink">Settlement Split</p>
+                    <dl className="mt-2 space-y-1.5 text-sm">
+                      <div className="flex items-center justify-between"><dt className="text-faint">Vendor earnings</dt><dd className="font-medium text-ink"><WpNgn wp={selected.vendorShareWP} order={selected} /></dd></div>
+                      <div className="flex items-center justify-between"><dt className="text-faint">Rep commission</dt><dd className="font-medium text-ink"><WpNgn wp={selected.repShareWP} order={selected} /></dd></div>
+                      <div className="flex items-center justify-between"><dt className="text-faint">Platform margin</dt><dd className="font-medium text-ink"><WpNgn wp={selected.platformShareWP} order={selected} /></dd></div>
+                    </dl>
+                  </div>
+                ) : null}
 
                 {/* timeline */}
                 <div className="mt-5">
@@ -317,6 +486,124 @@ export default function OrdersPage() {
           </div>
         </div>
       )}
+        {/* Admin actions modal */}
+          
+<Modal
+  open={adminActionsOpen}
+  onClose={() => setAdminActionsOpen(false)}
+  title="Admin Actions"
+>
+  <div className="space-y-4">
+    {/* Action type */}
+    <div>
+      <label className="mb-1.5 block text-sm font-medium text-ink">
+        Action
+      </label>
+      <select
+        value={actionType}
+        onChange={(e) =>
+          setActionType(e.target.value as AdminActionType)
+        }
+        className="w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm text-ink"
+      >
+        <option value="status">Update Status</option>
+        <option value="vendor">Assign Vendor</option>
+        <option value="rep">Assign Rep</option>
+      </select>
+    </div>
+
+    {/* Update status */}
+    {actionType === 'status' && (
+      <div>
+        <label className="mb-1.5 block text-sm font-medium text-ink">
+          New Status
+        </label>
+        <select
+          value={newStatus}
+          onChange={(e) => setNewStatus(e.target.value)}
+          className="w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm text-ink"
+        >
+          <option value="">Select status</option>
+          {[
+            'paid',
+            'broadcasting_rep',
+            'rep_assigned',
+            'broadcasting_vendor',
+            'vendor_assigned',
+            'scheduled',
+            'picked_up',
+            'with_vendor',
+            'in_progress',
+            'ready_for_delivery',
+            'out_for_delivery',
+            'delivered',
+            'completed',
+            'cancelled',
+            'disputed',
+          ].map((s) => (
+            <option key={s} value={s}>
+              {pretty(s)}
+            </option>
+          ))}
+        </select>
+      </div>
+    )}
+
+    {/* Assign vendor: same autocomplete as Compliance */}
+    {actionType === 'vendor' && (
+      <EntitySearchSelect<VendorLite>
+        label="Vendor"
+        required
+        endpoint="/vendors"
+        value={vendorId}
+        onChange={setVendorId}
+        getId={(v) => v.id}
+        getLabel={vendorLabel}
+        getSub={vendorSub}
+        placeholder="Search by business or owner name…"
+      />
+    )}
+
+    {/* Assign rep: same autocomplete as Compliance */}
+    {actionType === 'rep' && (
+      <EntitySearchSelect<RepLite>
+        label="Rep"
+        required
+        endpoint="/reps"
+        value={repId}
+        onChange={setRepId}
+        getId={(r) => r.id}
+        getLabel={repLabel}
+        getSub={repSub}
+        placeholder="Search by rep name…"
+      />
+    )}
+
+    <div className="flex gap-3 pt-2">
+      <Button
+        variant="outline"
+        className="flex-1"
+        onClick={() => setAdminActionsOpen(false)}
+      >
+        Cancel
+      </Button>
+
+      <Button
+        className="flex-1"
+        loading={busy}
+        disabled={
+          (actionType === 'status' && !newStatus) ||
+          (actionType === 'vendor' && !vendorId) ||
+          (actionType === 'rep' && !repId)
+        }
+        onClick={submitAdminAction}
+      >
+        Apply Action
+      </Button>
+    </div>
+  </div>
+</Modal>
+
     </div>
   );
 }

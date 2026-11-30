@@ -28,6 +28,8 @@ import {
   FileText,
   ShieldAlert,
   Truck,
+  Route,
+  AlertTriangle,
   ChevronDown,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -51,6 +53,8 @@ const GROUPS: NavGroupDef[] = [
     title: 'Operations',
     items: [
       { label: 'Orders',       href: '/orders',     icon: <ShoppingBag size={16} /> },
+      { label: 'Escalations',  href: '/escalations', icon: <AlertTriangle size={16} /> },
+      { label: 'Logistics',    href: '/logistics',  icon: <Route size={16} /> },
       { label: 'Compliance',   href: '/compliance', icon: <ShieldAlert size={16} /> },
       { label: 'Disputes',     href: '/disputes',   icon: <Scale size={16} /> },
       { label: 'Live Support', href: '/support',    icon: <Headset size={16} /> },
@@ -62,8 +66,8 @@ const GROUPS: NavGroupDef[] = [
     items: [
       { label: 'Customers',      href: '/users',          icon: <Users size={16} /> },
       { label: 'Companies',      href: '/companies',      icon: <Building2 size={16} /> },
-      { label: 'Washerman',      href: '/washerman',      icon: <WashingMachine size={16} /> },
-      { label: 'Reps',           href: '/reps',           icon: <UserRound size={16} /> },
+      { label: 'Washermen',      href: '/washermen',      icon: <WashingMachine size={16} /> },
+      { label: 'Reps (Wash & Sales)',           href: '/reps',           icon: <UserRound size={16} /> },
       { label: 'Rep onboarding', href: '/rep-onboarding', icon: <GraduationCap size={16} /> },
       { label: 'Referrals',      href: '/referrals',      icon: <Gift size={16} /> },
     ],
@@ -72,9 +76,10 @@ const GROUPS: NavGroupDef[] = [
     title: 'Catalogue & Finance',
     items: [
       { label: 'Catalogue',     href: '/catalogue',     icon: <Shirt size={16} /> },
+      { label: 'Bags & Bundle',     href: '/bags-and-bundle',     icon: <ShoppingBag size={16} /> },
       { label: 'Transport',     href: '/transport',     icon: <Truck size={16} /> },
       { label: 'Financials',    href: '/financials',    icon: <Banknote size={16} /> },
-      { label: 'Washer-points', href: '/washer-points', icon: <CircleDollarSign size={16} /> },
+      { label: 'Wash-points', href: '/wash-points', icon: <CircleDollarSign size={16} /> },
     ],
   },
   {
