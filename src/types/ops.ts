@@ -140,6 +140,22 @@ export type RewardRule = {
   active: boolean;
 }
 
+// ─── Wash rep ─────────────────────────────────────────────────────────────────
+export type WashRepApplicationStatus = 'new' | 'reviewing' | 'accepted' | 'rejected';
+
+export type WashRepApplication = {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  areaOfLagos: string;
+  address: string;
+  workedLogistics: boolean;
+  workedLaundromat: boolean;
+  status: WashRepApplicationStatus;
+  createdAt: string;
+};
+
 // ─── Sales rep ────────────────────────────────────────────────────────────────
 export type SalesRepApplicationStatus = 'new' | 'reviewing' | 'accepted' | 'rejected';
 
