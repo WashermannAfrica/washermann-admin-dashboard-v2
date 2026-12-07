@@ -548,9 +548,14 @@ export type StaffMember = {
   createdAt: string;
 };
 
+export type PayoutBeneficiaryType = 'vendor' | 'rep';
+
 export type VendorPayout = {
   id: string;
-  vendorId: string;
+  beneficiaryType: PayoutBeneficiaryType;
+  beneficiaryName: string | null;
+  vendorId: string | null;
+  repId: string | null;
   amountWP: number;
   nairaAmount: number;
   status: string;
