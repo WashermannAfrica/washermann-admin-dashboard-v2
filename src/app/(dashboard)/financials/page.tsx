@@ -13,10 +13,17 @@ import { api } from '@/lib/api';
 import { apiErr } from '@/lib/apiError';
 import { formatDate } from '@/lib/utils';
 import type { ApiResponse, Paginated } from '@/types';
-import type { AdminOverview, VendorPayout } from '@/types/ops';
+import type { AdminOverview, VendorPayout, PayoutBeneficiaryType } from '@/types/ops';
 
 const naira = (n: number | null) => `₦${Number(n ?? 0).toLocaleString()}`;
 const wp = (n: number) => `${Number(n || 0).toLocaleString()} WP`;
+
+/** Human label for a payout's beneficiary, falling back to a short id. */
+function beneficiaryLabel(p: VendorPayout): string {
+  if (p.beneficiaryName) return p.beneficiaryName;
+  const id = p.beneficiaryType === 'rep' ? p.repId : p.vendorId;
+  return id ? `${id.slice(0, 8)}…` : 'Unknown';
+}
 
 function Kpi({ icon, iconClass, label, value, sub }: { icon: React.ReactNode; iconClass: string; label: string; value: string; sub?: string }) {
   return (
@@ -42,6 +49,7 @@ export default function FinancialsPage() {
   const [holding, setHolding] = useState<VendorPayout | null>(null);
   const [holdReason, setHoldReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [beneficiaryFilter, setBeneficiaryFilter] = useState<'all' | PayoutBeneficiaryType>('all');
 
   const load = useCallback(() => {
     setLoading(true);
@@ -97,9 +105,24 @@ export default function FinancialsPage() {
   }
 
   const pendingCount = payouts.filter((p) => p.status === 'pending').length;
+  const repCount = payouts.filter((p) => p.beneficiaryType === 'rep').length;
+  const vendorCount = payouts.length - repCount;
+  const visiblePayouts = beneficiaryFilter === 'all'
+    ? payouts
+    : payouts.filter((p) => p.beneficiaryType === beneficiaryFilter);
 
   const columns: Column<VendorPayout>[] = [
-    { key: 'vendor', header: 'Vendor', render: (p) => <span className="font-mono text-xs text-ink">{p.vendorId.slice(0, 8)}…</span> },
+    {
+      key: 'beneficiary', header: 'Beneficiary', value: (p) => beneficiaryLabel(p),
+      render: (p) => (
+        <div className="flex flex-col">
+          <span className="text-ink">{beneficiaryLabel(p)}</span>
+          <span className={`mt-0.5 w-fit rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${p.beneficiaryType === 'rep' ? 'bg-violet/10 text-violet' : 'bg-info/10 text-info'}`}>
+            {p.beneficiaryType === 'rep' ? 'Wash rep' : 'Vendor'}
+          </span>
+        </div>
+      ),
+    },
     { key: 'amount', header: 'Amount', sortable: true, value: (p) => p.nairaAmount, render: (p) => <span className="font-semibold text-ink">{naira(p.nairaAmount)} <span className="text-xs text-faint">({wp(p.amountWP)})</span></span> },
     { key: 'dest', header: 'Destination', render: (p) => <span className="text-body">{p.accountName} · {p.accountNumber} · {p.bankCode}</span> },
     { key: 'status', header: 'Status', sortable: true, value: (p) => p.status, render: (p) => <Chip>{p.status}</Chip> },
@@ -130,21 +153,40 @@ export default function FinancialsPage() {
       </div>
 
       <div>
-        <h2 className="mb-3 text-sm font-bold text-ink">Vendor payouts</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-ink">Payouts</h2>
+          <div className="flex items-center gap-1 rounded-full border border-line bg-white p-1">
+            {([
+              ['all', `All (${payouts.length})`],
+              ['vendor', `Vendors (${vendorCount})`],
+              ['rep', `Wash reps (${repCount})`],
+            ] as const).map(([val, label]) => (
+              <button
+                key={val}
+                onClick={() => setBeneficiaryFilter(val)}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                  beneficiaryFilter === val ? 'bg-primary text-white' : 'text-body hover:bg-section'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         <DataTable
           columns={columns}
-          rows={payouts}
+          rows={visiblePayouts}
           searchPlaceholder="Search payouts"
           filters={[{ label: 'Status', options: [] }]}
           pageSize={10}
-          emptyText="No vendor payout requests yet."
+          emptyText="No payout requests yet."
         />
       </div>
 
       <Modal open={!!approving} onClose={() => setApproving(null)} title={`Approve payout · ${approving ? naira(approving.nairaAmount) : ''}`}>
         <div className="space-y-4">
           <p className="text-sm text-body">
-            Disburse {approving ? naira(approving.nairaAmount) : ''} to {approving?.accountName} ({approving?.accountNumber}). This debits the vendor wallet and initiates the bank transfer.
+            Disburse {approving ? naira(approving.nairaAmount) : ''} to {approving?.accountName} ({approving?.accountNumber}). This debits the {approving?.beneficiaryType === 'rep' ? 'wash rep' : 'vendor'} wallet and initiates the bank transfer.
           </p>
           <div className="flex gap-3">
             <Button variant="outline" className="flex-1" onClick={() => setApproving(null)}>Cancel</Button>
@@ -156,7 +198,7 @@ export default function FinancialsPage() {
       <Modal open={!!holding} onClose={() => setHolding(null)} title={`Withhold payout · ${holding ? naira(holding.nairaAmount) : ''}`}>
         <div className="space-y-4">
           <p className="text-sm text-body">
-            Withhold this payout for investigation. The vendor is notified, and if it isn’t substantiated it auto-releases after the configured window.
+            Withhold this payout for investigation. The {holding?.beneficiaryType === 'rep' ? 'wash rep' : 'vendor'} is notified, and if it isn’t substantiated it auto-releases after the configured window.
           </p>
           <Input label="Reason" value={holdReason} onChange={(e) => setHoldReason(e.target.value)} placeholder="e.g. Open damage claim on order WM-3K9F2" required />
           <div className="flex gap-3">
