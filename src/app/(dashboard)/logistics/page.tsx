@@ -33,7 +33,7 @@ const mapsLink = (lat?: number | null, lng?: number | null) =>
   lat != null && lng != null ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}` : null;
 
 type Stop = {
-  role: 'Vendor' | 'Customer';
+  role: 'Vendor' | 'Customer' | 'Shop';
   name: string;
   phone: string | null;
   address: string | null;
@@ -49,11 +49,17 @@ type Stop = {
  */
 function legEnds(o: Order): { pickup: Stop; dropoff: Stop } {
   const isCollect = o.flow === 'logistics_collect';
+  // Guest legs have no Vendor record — an account-less operator types their own shop
+  // address, so the pickup is a shop, not a platform vendor, and there is no vendor phone.
+  const isGuest = o.requesterType === 'guest';
   const vendor: Stop = {
-    role: 'Vendor',
-    name: o.vendorName ?? 'Vendor',
+    role: isGuest ? 'Shop' : 'Vendor',
+    name: o.vendorName ?? (isGuest ? 'Operator shop' : 'Vendor'),
     phone: o.vendorPhone ?? null,
-    address: null, // vendors have no street address on file — the map pin is the locator
+    // A platform vendor has only a map pin on file. A guest operator, by contrast,
+    // types a real street address, stored as pickupAddress on a delivery (where the
+    // shop is the pickup) — surface it so the rider has more than a dropped pin.
+    address: isGuest && !isCollect ? o.pickupAddress ?? null : null,
     lat: isCollect ? o.dropoffLatitude ?? null : o.pickupLatitude ?? null,
     lng: isCollect ? o.dropoffLongitude ?? null : o.pickupLongitude ?? null,
   };
