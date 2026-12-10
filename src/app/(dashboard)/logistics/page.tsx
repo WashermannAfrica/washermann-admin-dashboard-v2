@@ -52,20 +52,23 @@ function legEnds(o: Order): { pickup: Stop; dropoff: Stop } {
   // Guest legs have no Vendor record — an account-less operator types their own shop
   // address, so the pickup is a shop, not a platform vendor, and there is no vendor phone.
   const isGuest = o.requesterType === 'guest';
+  // Off-platform customer booking: the vendor is typed in, stored as the counterparty.
+  const cp = o.logisticsCounterparty;
+  const isOffPlatform = !!cp && !o.vendorId;
   const vendor: Stop = {
-    role: isGuest ? 'Shop' : 'Vendor',
-    name: o.vendorName ?? (isGuest ? 'Operator shop' : 'Vendor'),
-    phone: o.vendorPhone ?? null,
-    // A platform vendor has only a map pin on file. A guest operator, by contrast,
-    // types a real street address, stored as pickupAddress on a delivery (where the
-    // shop is the pickup) — surface it so the rider has more than a dropped pin.
-    address: isGuest && !isCollect ? o.pickupAddress ?? null : null,
+    role: isGuest || isOffPlatform ? 'Shop' : 'Vendor',
+    name: o.vendorName ?? cp?.name ?? (isGuest ? 'Operator shop' : 'Vendor'),
+    phone: o.vendorPhone ?? cp?.phone ?? null,
+    // A platform vendor has only a map pin on file. A guest operator or an
+    // off-platform shop types a real street address — surface it so the rider has
+    // more than a dropped pin.
+    address: cp?.address ?? (isGuest && !isCollect ? o.pickupAddress ?? null : null),
     lat: isCollect ? o.dropoffLatitude ?? null : o.pickupLatitude ?? null,
     lng: isCollect ? o.dropoffLongitude ?? null : o.pickupLongitude ?? null,
   };
   const customer: Stop = {
     role: 'Customer',
-    name: o.recipient?.name ?? 'Recipient',
+    name: o.recipient?.name ?? o.customerName ?? 'Customer',
     phone: o.recipient?.phone ?? null,
     address: o.recipient?.address ?? null,
     lat: o.recipient?.latitude ?? (isCollect ? o.pickupLatitude ?? null : o.dropoffLatitude ?? null),
@@ -207,6 +210,14 @@ export default function LogisticsPage() {
   const canPickup = st === 'scheduled';
   const canDeliver = st === 'picked_up';
   const canCancel = CANCELLABLE.includes(st);
+  // Off-platform round trip: the vendor has no app, so an admin confirms the clothes
+  // are ready, which spawns the return (shop → customer) delivery leg.
+  const canMarkReady =
+    !!selected &&
+    selected.flow === 'logistics_collect' &&
+    selected.pricingSnapshot?.roundTrip === true &&
+    !selected.vendorId &&
+    !selected.readyToDeliverAt;
   const ends = selected ? legEnds(selected) : null;
 
   function copyBrief() {
@@ -384,6 +395,11 @@ export default function LogisticsPage() {
               )}
               {canDeliver && (
                 <Button className="flex-1" loading={busy} onClick={() => setDeliverOpen(true)}>Mark delivered</Button>
+              )}
+              {canMarkReady && (
+                <Button className="flex-1" loading={busy} onClick={() => runAction(() => api.post(`/logistics/${selected.id}/admin/ready-to-deliver`))}>
+                  Mark ready to deliver
+                </Button>
               )}
               {canCancel && (
                 <Button variant="outline" className="flex-1 !border-danger !text-danger hover:!bg-danger-bg" onClick={() => { setCancelReason(''); setCancelOpen(true); }}>
