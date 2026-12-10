@@ -382,6 +382,9 @@ export type Order = {
   // Logistics (mobility) jobs:
   requesterType?: string | null;
   recipient?: { name?: string; phone?: string; address?: string; latitude?: number; longitude?: number } | null;
+  // Off-platform vendor shop on a customer-initiated leg (no Vendor record).
+  logisticsCounterparty?: { name?: string; phone?: string; address?: string; latitude?: number; longitude?: number } | null;
+  readyToDeliverAt?: string | null;
   trackingToken?: string | null;
   parentOrderId?: string | null;
   mobilityFeeWp?: number | null;
@@ -392,6 +395,7 @@ export type Order = {
     vatWP?: number;
     totalWP?: number;
     nairaEquivalent?: number;
+    roundTrip?: boolean;
     charges?: { baseWP?: number; commissionWP?: number; vatWP?: number };
   } | null;
 };
