@@ -140,6 +140,22 @@ export type RewardRule = {
   active: boolean;
 }
 
+// ─── Wash rep ─────────────────────────────────────────────────────────────────
+export type WashRepApplicationStatus = 'new' | 'reviewing' | 'accepted' | 'rejected';
+
+export type WashRepApplication = {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  areaOfLagos: string;
+  address: string;
+  workedLogistics: boolean;
+  workedLaundromat: boolean;
+  status: WashRepApplicationStatus;
+  createdAt: string;
+};
+
 // ─── Sales rep ────────────────────────────────────────────────────────────────
 export type SalesRepApplicationStatus = 'new' | 'reviewing' | 'accepted' | 'rejected';
 
@@ -366,6 +382,9 @@ export type Order = {
   // Logistics (mobility) jobs:
   requesterType?: string | null;
   recipient?: { name?: string; phone?: string; address?: string; latitude?: number; longitude?: number } | null;
+  // Off-platform vendor shop on a customer-initiated leg (no Vendor record).
+  logisticsCounterparty?: { name?: string; phone?: string; address?: string; latitude?: number; longitude?: number } | null;
+  readyToDeliverAt?: string | null;
   trackingToken?: string | null;
   parentOrderId?: string | null;
   mobilityFeeWp?: number | null;
@@ -376,6 +395,7 @@ export type Order = {
     vatWP?: number;
     totalWP?: number;
     nairaEquivalent?: number;
+    roundTrip?: boolean;
     charges?: { baseWP?: number; commissionWP?: number; vatWP?: number };
   } | null;
 };
@@ -532,9 +552,14 @@ export type StaffMember = {
   createdAt: string;
 };
 
+export type PayoutBeneficiaryType = 'vendor' | 'rep';
+
 export type VendorPayout = {
   id: string;
-  vendorId: string;
+  beneficiaryType: PayoutBeneficiaryType;
+  beneficiaryName: string | null;
+  vendorId: string | null;
+  repId: string | null;
   amountWP: number;
   nairaAmount: number;
   status: string;

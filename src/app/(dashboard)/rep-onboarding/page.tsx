@@ -31,19 +31,29 @@ interface AssessmentQuestion {
 }
 
 const TABS = ['Tutorial steps', 'Assessment questions'] as const;
+const AUDIENCES = ['Sales reps', 'Wash reps'] as const;
+
+// Both audiences expose the same sub-paths; only the base differs.
+const BASE: Record<string, string> = {
+  'Sales reps': '/sales-rep/admin',
+  'Wash reps': '/wash-rep/onboarding/admin',
+};
 
 export default function RepOnboardingPage() {
+  const [audience, setAudience] = useState<string>(AUDIENCES[0]);
   const [tab, setTab] = useState<string>(TABS[0]);
   const [steps, setSteps] = useState<TutorialStep[]>([]);
   const [questions, setQuestions] = useState<AssessmentQuestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const base = BASE[audience];
+
   const load = useCallback(() => {
     setLoading(true);
     Promise.all([
-      api.get<ApiResponse<TutorialStep[]>>('/sales-rep/admin/tutorial-steps'),
-      api.get<ApiResponse<AssessmentQuestion[]>>('/sales-rep/admin/questions'),
+      api.get<ApiResponse<TutorialStep[]>>(`${base}/tutorial-steps`),
+      api.get<ApiResponse<AssessmentQuestion[]>>(`${base}/questions`),
     ])
       .then(([s, q]) => {
         setSteps([...(s.data.data ?? [])].sort((a, b) => a.orderIndex - b.orderIndex));
@@ -52,24 +62,27 @@ export default function RepOnboardingPage() {
       })
       .catch((err) => setError(apiErr(err)))
       .finally(() => setLoading(false));
-  }, []);
+  }, [base]);
 
   useEffect(load, [load]);
+
+  const who = audience === 'Wash reps' ? 'wash rep' : 'sales rep';
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageKpi
         icon={<GraduationCap size={16} />}
         iconClass="bg-forest text-white"
-        label="Sales-rep onboarding"
+        label="Rep onboarding"
         value={`${steps.length} steps · ${questions.length} questions`}
       />
       <p className="-mt-3 text-sm text-body">
-        The tutorial and assessment every sales rep completes before their referral code is issued.
-        Changes here appear in the rep portal immediately. Only <strong>active</strong> items are shown to reps;
-        the assessment passes at ≥ 70%.
+        The tutorial and quiz every {who} completes during onboarding. Sales reps and wash reps have
+        separate sets — switch below. Changes appear in the app immediately. Only <strong>active</strong> items
+        are shown; the quiz passes at ≥ 70%.
       </p>
 
+      <Tabs tabs={[...AUDIENCES]} active={audience} onChange={setAudience} />
       <Tabs tabs={[...TABS]} active={tab} onChange={setTab} />
 
       {error && <p className="rounded-xl bg-danger-bg px-4 py-2 text-sm text-danger">{error}</p>}
@@ -77,9 +90,9 @@ export default function RepOnboardingPage() {
       {loading ? (
         <div className="flex justify-center py-16 text-primary"><Spinner size="lg" /></div>
       ) : tab === TABS[0] ? (
-        <TutorialTab steps={steps} reload={load} onError={setError} />
+        <TutorialTab base={base} steps={steps} reload={load} onError={setError} />
       ) : (
-        <AssessmentTab questions={questions} reload={load} onError={setError} />
+        <AssessmentTab base={base} questions={questions} reload={load} onError={setError} />
       )}
     </div>
   );
@@ -89,10 +102,12 @@ export default function RepOnboardingPage() {
 // Tutorial steps
 // ═══════════════════════════════════════════════════════════════════════════
 function TutorialTab({
+  base,
   steps,
   reload,
   onError,
 }: {
+  base: string;
   steps: TutorialStep[];
   reload: () => void;
   onError: (m: string) => void;
@@ -125,8 +140,8 @@ function TutorialTab({
         body: form.body.trim(),
         active: form.active,
       };
-      if (modal.edit) await api.patch(`/sales-rep/admin/tutorial-steps/${modal.edit.id}`, body);
-      else await api.post('/sales-rep/admin/tutorial-steps', body);
+      if (modal.edit) await api.patch(`${base}/tutorial-steps/${modal.edit.id}`, body);
+      else await api.post(`${base}/tutorial-steps`, body);
       setModal({ open: false });
       reload();
     } catch (err) {
@@ -138,7 +153,7 @@ function TutorialTab({
 
   async function toggle(s: TutorialStep) {
     try {
-      await api.patch(`/sales-rep/admin/tutorial-steps/${s.id}`, { active: !s.active });
+      await api.patch(`${base}/tutorial-steps/${s.id}`, { active: !s.active });
       reload();
     } catch (err) {
       onError(apiErr(err));
@@ -148,7 +163,7 @@ function TutorialTab({
   async function remove() {
     if (!confirmDel) return;
     try {
-      await api.delete(`/sales-rep/admin/tutorial-steps/${confirmDel.id}`);
+      await api.delete(`${base}/tutorial-steps/${confirmDel.id}`);
       setConfirmDel(null);
       reload();
     } catch (err) {
@@ -229,10 +244,12 @@ function TutorialTab({
 // Assessment questions
 // ═══════════════════════════════════════════════════════════════════════════
 function AssessmentTab({
+  base,
   questions,
   reload,
   onError,
 }: {
+  base: string;
   questions: AssessmentQuestion[];
   reload: () => void;
   onError: (m: string) => void;
@@ -287,8 +304,8 @@ function AssessmentTab({
     setSaving(true);
     try {
       const body = { prompt: form.prompt.trim(), options, correctIndex: form.correctIndex, active: form.active };
-      if (modal.edit) await api.patch(`/sales-rep/admin/questions/${modal.edit.id}`, body);
-      else await api.post('/sales-rep/admin/questions', body);
+      if (modal.edit) await api.patch(`${base}/questions/${modal.edit.id}`, body);
+      else await api.post(`${base}/questions`, body);
       setModal({ open: false });
       reload();
     } catch (err) {
@@ -300,7 +317,7 @@ function AssessmentTab({
 
   async function toggle(q: AssessmentQuestion) {
     try {
-      await api.patch(`/sales-rep/admin/questions/${q.id}`, { active: !q.active });
+      await api.patch(`${base}/questions/${q.id}`, { active: !q.active });
       reload();
     } catch (err) {
       onError(apiErr(err));
@@ -310,7 +327,7 @@ function AssessmentTab({
   async function remove() {
     if (!confirmDel) return;
     try {
-      await api.delete(`/sales-rep/admin/questions/${confirmDel.id}`);
+      await api.delete(`${base}/questions/${confirmDel.id}`);
       setConfirmDel(null);
       reload();
     } catch (err) {
