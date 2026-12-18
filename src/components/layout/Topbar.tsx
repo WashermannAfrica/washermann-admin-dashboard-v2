@@ -1,11 +1,36 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Search, Bell, Plus, ChevronDown, RefreshCw, LogOut, UserRound, Settings as SettingsIcon, ShoppingBag, Building2, WashingMachine, ShieldCheck, Ticket } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth.store';
 import { Avatar } from '@/components/ui/Avatar';
 import { ConfirmModal } from '@/components/ui/Modal';
+import api from '@/lib/api';
+
+type AdminNotification = {
+  id: string;
+  title: string;
+  body: string;
+  type: string;
+  metadata: { orderId?: string; orderRef?: string; kind?: string } | null;
+  isRead: boolean;
+  createdAt: string;
+};
+
+/** Compact "time ago" label from an ISO timestamp. */
+function timeAgo(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return '';
+  const secs = Math.max(0, Math.round((Date.now() - then) / 1000));
+  if (secs < 60) return 'just now';
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.round(hrs / 24);
+  return `${days}d ago`;
+}
 
 const QUICK_ACTIONS = [
   { label: 'New Order', icon: <ShoppingBag size={15} />, href: '/orders' },
@@ -13,12 +38,6 @@ const QUICK_ACTIONS = [
   { label: 'Add Washerman', icon: <WashingMachine size={15} />, href: '/washerman' },
   { label: 'Create Coupon', icon: <Ticket size={15} />, href: '/washer-points' },
   { label: 'Invite Admin', icon: <ShieldCheck size={15} />, href: '/staff' },
-];
-
-const NOTIFICATIONS = [
-  { title: 'New dispute raised', detail: 'DSP-906 · Damaged item', time: '5m ago' },
-  { title: 'Payout completed', detail: '₦120,900 to 39 vendors', time: '1h ago' },
-  { title: 'KYC submitted', detail: 'WSH-312 awaiting review', time: '3h ago' },
 ];
 
 export function Topbar() {
@@ -29,6 +48,57 @@ export function Topbar() {
   const [quickOpen, setQuickOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [spinning, setSpinning] = useState(false);
+  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
+  const [unread, setUnread] = useState(0);
+
+  const loadUnread = useCallback(async () => {
+    try {
+      const { data } = await api.get('/notifications/me/unread-count');
+      setUnread(data?.count ?? data?.data?.count ?? 0);
+    } catch {
+      /* non-fatal — leave the badge as-is */
+    }
+  }, []);
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const { data } = await api.get('/notifications/me', { params: { limit: 8 } });
+      setNotifications((data?.data ?? []) as AdminNotification[]);
+    } catch {
+      /* non-fatal */
+    }
+  }, []);
+
+  // Poll the unread count so the badge stays current without a manual refresh.
+  useEffect(() => {
+    loadUnread();
+    const id = setInterval(loadUnread, 60_000);
+    return () => clearInterval(id);
+  }, [loadUnread]);
+
+  // Pull the latest list whenever the panel is opened.
+  useEffect(() => {
+    if (bellOpen) loadNotifications();
+  }, [bellOpen, loadNotifications]);
+
+  async function markAllRead() {
+    setUnread(0);
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    try {
+      await api.post('/notifications/me/read-all');
+    } catch {
+      loadUnread();
+    }
+  }
+
+  function openNotification(n: AdminNotification) {
+    setBellOpen(false);
+    if (!n.isRead) {
+      setUnread((u) => Math.max(0, u - 1));
+      api.post(`/notifications/me/${n.id}/read`).catch(() => {});
+    }
+    if (n.metadata?.orderId || n.type === 'order') router.push('/orders');
+  }
 
   function handleLogout() {
     logout();
@@ -95,22 +165,54 @@ export function Topbar() {
             className="relative flex h-9 w-9 items-center justify-center rounded-full text-body transition-colors hover:bg-section"
           >
             <Bell size={16} />
-            <span className="absolute right-2 top-1.5 h-2 w-2 rounded-full border-2 border-white bg-danger" />
+            {unread > 0 && (
+              <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-white bg-danger px-1 text-[9px] font-bold leading-none text-white">
+                {unread > 9 ? '9+' : unread}
+              </span>
+            )}
           </button>
           {bellOpen && (
             <>
               <div className="fixed inset-0 z-30" onClick={() => setBellOpen(false)} />
-              <div className="absolute right-0 z-40 mt-2 w-72 overflow-hidden rounded-2xl border border-line bg-white shadow-xl">
+              <div className="absolute right-0 z-40 mt-2 w-80 overflow-hidden rounded-2xl border border-line bg-white shadow-xl">
                 <div className="flex items-center justify-between border-b border-line px-4 py-3">
                   <p className="text-[13px] font-bold text-ink">Notifications</p>
-                  <span className="text-xs text-primary">{NOTIFICATIONS.length} new</span>
+                  {unread > 0 ? (
+                    <button
+                      onClick={markAllRead}
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      Mark all read
+                    </button>
+                  ) : (
+                    <span className="text-xs text-faint">Up to date</span>
+                  )}
                 </div>
-                {NOTIFICATIONS.map((n) => (
-                  <div key={n.title} className="border-b border-line px-4 py-3 last:border-0 hover:bg-section">
-                    <p className="text-[13px] font-semibold text-ink">{n.title}</p>
-                    <p className="mt-0.5 text-xs text-faint">{n.detail} · {n.time}</p>
-                  </div>
-                ))}
+                <div className="max-h-96 overflow-y-auto">
+                  {notifications.length === 0 ? (
+                    <div className="px-4 py-8 text-center">
+                      <p className="text-[13px] font-semibold text-ink">You&apos;re all caught up</p>
+                      <p className="mt-1 text-xs text-faint">New orders and alerts will show up here.</p>
+                    </div>
+                  ) : (
+                    notifications.map((n) => (
+                      <button
+                        key={n.id}
+                        onClick={() => openNotification(n)}
+                        className={`flex w-full flex-col items-start border-b border-line px-4 py-3 text-left last:border-0 hover:bg-section ${n.isRead ? '' : 'bg-primary/5'}`}
+                      >
+                        <div className="flex w-full items-start gap-2">
+                          {!n.isRead && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />}
+                          <div className={n.isRead ? 'pl-4' : ''}>
+                            <p className="text-[13px] font-semibold text-ink">{n.title}</p>
+                            <p className="mt-0.5 text-xs text-faint">{n.body}</p>
+                            <p className="mt-1 text-[11px] text-faint">{timeAgo(n.createdAt)}</p>
+                          </div>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
               </div>
             </>
           )}
