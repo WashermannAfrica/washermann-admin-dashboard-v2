@@ -70,3 +70,28 @@ export async function placeDetails(
   if (!d) throw new Error('Could not load that address. Please try again.');
   return d;
 }
+
+/**
+ * Forward-geocode a typed street address to coordinates + a readable line.
+ * Uses the Geocoding API (not Places Autocomplete), so it works even where
+ * autocomplete is not enabled on the key. Throws on no match.
+ */
+export async function placeGeocode(address: string): Promise<PlaceLocation> {
+  const res = await api.get<{ data: PlaceLocation | null }>('/places/geocode', {
+    params: { address: address.trim() },
+  });
+  const d = res.data?.data;
+  if (!d) throw new Error('No match for that address. Try adding the city or area.');
+  return d;
+}
+
+/** Reverse-geocode a coordinate to a readable address (null if none). */
+export async function placeReverse(
+  latitude: number,
+  longitude: number,
+): Promise<PlaceLocation | null> {
+  const res = await api.get<{ data: PlaceLocation | null }>('/places/reverse', {
+    params: { lat: latitude.toFixed(6), lng: longitude.toFixed(6) },
+  });
+  return res.data?.data ?? null;
+}
