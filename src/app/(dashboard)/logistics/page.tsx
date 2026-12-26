@@ -283,6 +283,7 @@ export default function LogisticsPage() {
                   <div className="flex items-center justify-between"><dt className="text-faint">Status</dt><dd><Chip tone={statusTone(selected.status)}>{pretty(selected.status)}</Chip></dd></div>
                   <div className="flex items-center justify-between"><dt className="text-faint">Requested by</dt><dd className="font-medium text-ink">{pretty(selected.requesterType ?? undefined)}</dd></div>
                   <div className="flex items-center justify-between"><dt className="text-faint">Area</dt><dd className="font-medium text-ink">{selected.areaName ?? '—'}</dd></div>
+                  <div className="flex items-center justify-between"><dt className="text-faint">Scheduled pickup</dt><dd className="font-medium text-ink">{selected.scheduledPickupAt ? formatDateTime(selected.scheduledPickupAt) : '—'}</dd></div>
                   <div className="flex items-start justify-between gap-3"><dt className="text-faint">Wash-rep</dt><dd className="text-right font-medium text-ink">{selected.repName ?? '—'}{selected.repPhone && <span className="text-faint"> ({selected.repPhone})</span>}</dd></div>
                 </dl>
 

@@ -369,6 +369,16 @@ const repSub = (r: RepLite) =>
                     <dt className="text-faint">Area</dt>
                     <dd className="font-medium text-ink">{selected.areaName ?? '—'}</dd>
                   </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-faint">Scheduled pickup</dt>
+                    <dd className="font-medium text-ink">{selected.scheduledPickupAt ? formatDateTime(selected.scheduledPickupAt) : '—'}</dd>
+                  </div>
+                  {selected.deliveryDeadline && (
+                    <div className="flex items-center justify-between">
+                      <dt className="text-faint">Delivery deadline</dt>
+                      <dd className="font-medium text-ink">{formatDateTime(selected.deliveryDeadline)}</dd>
+                    </div>
+                  )}
                   <div className="flex items-start justify-between gap-3">
                     <dt className="text-faint">Washerman</dt>
                     <dd className="text-right font-medium text-ink">
