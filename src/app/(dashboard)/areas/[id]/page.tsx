@@ -41,6 +41,49 @@ function Rating({ value, count }: { value: number; count: number }) {
   );
 }
 
+// Shows whether a washerman is visible to customers, and lets an admin flip it.
+// Only verified washermen can be made available (the API enforces this), so for
+// anyone not verified the switch is disabled and explains why on hover.
+function AvailabilityToggle({
+  v,
+  busy,
+  onToggle,
+}: {
+  v: AreaVendor;
+  busy: boolean;
+  onToggle: (v: AreaVendor) => void;
+}) {
+  const verified = v.status === 'verified';
+  const on = v.isAvailable;
+  const disabled = !verified || busy;
+  const title = !verified
+    ? 'Verify this washerman before making them available'
+    : on
+      ? 'Available to customers. Tap to take them offline.'
+      : 'Hidden from customers. Tap to make them available.';
+  return (
+    <div className="inline-flex items-center gap-2">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label="Available to customers"
+        disabled={disabled}
+        title={title}
+        onClick={() => onToggle(v)}
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${on ? 'bg-primary' : 'bg-gray-300'} ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer active:scale-[0.97]'}`}
+      >
+        <span
+          className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-200 ${on ? 'translate-x-[22px]' : 'translate-x-0.5'}`}
+        />
+      </button>
+      <span className={`text-xs ${on ? 'text-success' : 'text-faint'}`}>
+        {on ? 'Available' : verified ? 'Offline' : '—'}
+      </span>
+    </div>
+  );
+}
+
 export default function AreaDetailPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
@@ -49,6 +92,7 @@ export default function AreaDetailPage() {
   const [area, setArea] = useState<AreaDetail | null>(null);
   const [reps, setReps] = useState<AreaRep[]>([]);
   const [vendors, setVendors] = useState<AreaVendor[]>([]);
+  const [togglingVendor, setTogglingVendor] = useState<string | null>(null);
   const [orders, setOrders] = useState<AreaOrderRow[]>([]);
   const [tab, setTab] = useState<Tab>('Reps');
   const [loading, setLoading] = useState(true);
@@ -151,6 +195,29 @@ export default function AreaDetailPage() {
       setAddingLoc(false);
     }
   }
+
+  // Toggle whether a washerman is available to customers. A washerman must be
+  // verified before they can be made available (the API enforces this too).
+  // Optimistic: flip locally, revert if the request fails.
+  async function toggleVendorAvailability(v: AreaVendor) {
+    if (v.status !== 'verified' || togglingVendor === v.id) return;
+    const next = !v.isAvailable;
+    setTogglingVendor(v.id);
+    setVendors((prev) =>
+      prev.map((x) => (x.id === v.id ? { ...x, isAvailable: next } : x)),
+    );
+    try {
+      await api.patch(`/vendors/${v.id}`, { isAvailable: next });
+    } catch (err) {
+      setVendors((prev) =>
+        prev.map((x) => (x.id === v.id ? { ...x, isAvailable: !next } : x)),
+      );
+      setError(apiErr(err));
+    } finally {
+      setTogglingVendor(null);
+    }
+  }
+
   function openEditor() {
     if (!area) return;
     setEditForm({
@@ -223,6 +290,7 @@ export default function AreaDetailPage() {
     { key: 'delivered', header: 'Delivered', sortable: true, value: (v) => v.delivered, render: (v) => <span className="text-body">{v.delivered}</span> },
     { key: 'rating', header: 'Ratings', sortable: true, value: (v) => v.rating, render: (v) => <Rating value={v.rating} count={v.ratingCount} /> },
     { key: 'status', header: 'Status', sortable: true, value: (v) => v.status, render: (v) => <Chip tone={v.status === 'verified' ? 'success' : v.status === 'suspended' || v.status === 'rejected' ? 'danger' : 'neutral'}>{v.status.replace(/_/g, ' ')}</Chip> },
+    { key: 'availability', header: 'Available', sortable: true, value: (v) => (v.isAvailable ? 1 : 0), render: (v) => <AvailabilityToggle v={v} busy={togglingVendor === v.id} onToggle={toggleVendorAvailability} /> },
   ];
   const orderCols: Column<AreaOrderRow>[] = [
     { key: 'reference', header: 'Tracking ID', render: (o) => <span className="font-mono text-xs text-ink">{o.reference}</span> },
