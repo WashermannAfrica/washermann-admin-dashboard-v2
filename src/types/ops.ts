@@ -361,6 +361,7 @@ export type Order = {
   repShareWP: number;
   platformShareWP: number;
   scheduledPickupAt: string | null;
+  deliveryDeadline?: string | null;
   completedAt: string | null;
   createdAt: string;
   // Enriched by the API for the admin list + detail drawer:

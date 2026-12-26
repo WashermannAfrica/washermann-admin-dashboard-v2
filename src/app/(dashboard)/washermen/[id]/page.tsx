@@ -15,6 +15,7 @@ import { Stars } from '@/components/ui/Stars';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { DataTable, Column } from '@/components/ui/DataTable';
 import { api } from '@/lib/api';
+import { placeGeocode, placeReverse } from '@/lib/places';
 import { apiErr } from '@/lib/apiError';
 import { formatDate } from '@/lib/utils';
 import type { ApiResponse, Paginated } from '@/types';
@@ -49,6 +50,11 @@ export default function WashermanDetailPage() {
   const [locLat, setLocLat] = useState('');
   const [locLng, setLocLng] = useState('');
   const [savingLoc, setSavingLoc] = useState(false);
+  const [addrQuery, setAddrQuery] = useState('');
+  const [resolvedAddr, setResolvedAddr] = useState('');
+  const [geoBusy, setGeoBusy] = useState(false);
+  const [geoErr, setGeoErr] = useState('');
+  const [manualCoords, setManualCoords] = useState(false);
   const [kycOpen, setKycOpen] = useState(false);
   const [openProposals, setOpenProposals] = useState<Set<string>>(new Set());
   const toggleProposal = (pid: string) =>
@@ -112,11 +118,33 @@ export default function WashermanDetailPage() {
   }, [vendor?.userId]);
 
   useEffect(() => {
-    if (vendor) {
-      setLocLat(vendor.latitude != null ? String(vendor.latitude) : '');
-      setLocLng(vendor.longitude != null ? String(vendor.longitude) : '');
+    if (!vendor) return;
+    setLocLat(vendor.latitude != null ? String(vendor.latitude) : '');
+    setLocLng(vendor.longitude != null ? String(vendor.longitude) : '');
+    // Show a readable address for the saved pin, so the admin reads a street,
+    // not raw coordinates. Best-effort: failure just leaves it on coordinates.
+    if (vendor.latitude != null && vendor.longitude != null) {
+      placeReverse(vendor.latitude, vendor.longitude)
+        .then((p) => setResolvedAddr(p?.placeName ?? ''))
+        .catch(() => setResolvedAddr(''));
+    } else {
+      setResolvedAddr('');
     }
   }, [vendor]);
+
+  // Type a street address → Google geocodes it → fill the coordinates to save.
+  async function findAddress() {
+    const q = addrQuery.trim();
+    if (q.length < 3) return;
+    setGeoBusy(true);
+    setGeoErr('');
+    try {
+      const place = await placeGeocode(q);
+      setLocLat(String(place.latitude));
+      setLocLng(String(place.longitude));
+      setResolvedAddr(place.placeName);
+    } catch (e) { setGeoErr(apiErr(e)); } finally { setGeoBusy(false); }
+  }
 
   async function saveLocation() {
     setSavingLoc(true);
@@ -246,18 +274,58 @@ export default function WashermanDetailPage() {
       <div className="mt-4 rounded-2xl border border-line bg-white p-5">
         <h2 className="text-sm font-bold text-ink">Shop location</h2>
         <p className="mt-1 text-xs text-faint">
-          Used for distance-based transport pricing.{' '}
+          Used for distance-based transport pricing and so reps can find the shop.{' '}
           {vendor.locationUpdatedAt
             ? `Set ${formatDate(vendor.locationUpdatedAt)}.`
-            : 'Not set — orders in this vendor’s area can’t be priced until at least one vendor is located.'}
+            : 'Not set — this washerman can’t go available until a location is set.'}
         </p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <Input label="Latitude" type="number" step="any" value={locLat} onChange={(e) => setLocLat(e.target.value)} placeholder="6.4550" />
-          <Input label="Longitude" type="number" step="any" value={locLng} onChange={(e) => setLocLng(e.target.value)} placeholder="3.3841" />
-          <div className="flex items-end">
-            <Button onClick={saveLocation} loading={savingLoc} disabled={!locLat || !locLng}>Save location</Button>
+
+        {/* Search a street address; Google resolves it to the coordinates. */}
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+          <div className="flex-1">
+            <Input
+              label="Search shop address"
+              value={addrQuery}
+              onChange={(e) => setAddrQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); findAddress(); } }}
+              placeholder="e.g. 21 Road, Festac Town, Lagos"
+            />
           </div>
+          <Button variant="outline" onClick={findAddress} loading={geoBusy} disabled={addrQuery.trim().length < 3}>
+            Find
+          </Button>
         </div>
+        {geoErr && <p className="mt-2 text-xs text-rose-600">{geoErr}</p>}
+
+        {(resolvedAddr || (locLat && locLng)) && (
+          <div className="mt-3 rounded-xl bg-section px-4 py-3">
+            <p className="text-xs font-semibold text-faint">Resolved location</p>
+            <p className="mt-0.5 text-sm font-medium text-ink">
+              {resolvedAddr || 'Pin set (no readable address)'}
+            </p>
+            {locLat && locLng && (
+              <p className="mt-0.5 text-xs text-faint">{locLat}, {locLng}</p>
+            )}
+          </div>
+        )}
+
+        <div className="mt-3 flex items-center justify-between">
+          <button
+            type="button"
+            className="text-xs font-medium text-faint underline underline-offset-2"
+            onClick={() => setManualCoords((v) => !v)}
+          >
+            {manualCoords ? 'Hide manual coordinates' : 'Enter coordinates manually'}
+          </button>
+          <Button onClick={saveLocation} loading={savingLoc} disabled={!locLat || !locLng}>Save location</Button>
+        </div>
+
+        {manualCoords && (
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Input label="Latitude" type="number" step="any" value={locLat} onChange={(e) => setLocLat(e.target.value)} placeholder="6.4550" />
+            <Input label="Longitude" type="number" step="any" value={locLng} onChange={(e) => setLocLng(e.target.value)} placeholder="3.3841" />
+          </div>
+        )}
       </div>
 
       {/* Referrals — this vendor's own code + who they've brought in */}
