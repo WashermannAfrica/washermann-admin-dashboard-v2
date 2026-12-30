@@ -25,6 +25,13 @@ const repSub = (r: RepLite) => r.user?.email ?? r.email ?? '';
 
 const STATUSES = ['pending_payment', 'paid', 'broadcasting_rep', 'rep_assigned', 'scheduled', 'picked_up', 'out_for_delivery', 'delivered', 'completed', 'cancelled'];
 
+const PAY_LINK_LABEL: Record<'active' | 'paid' | 'expired' | 'cancelled', string> = {
+  active: 'Active',
+  paid: 'Paid',
+  expired: 'Expired',
+  cancelled: 'Cancelled',
+};
+
 // Stages from which a leg may still be cancelled (mirrors the backend state machine —
 // cancellable up to and including `scheduled`, never once picked up).
 const CANCELLABLE = ['pending_payment', 'paid', 'broadcasting_rep', 'rep_assigned', 'broadcasting_vendor', 'vendor_assigned', 'scheduled'];
@@ -120,6 +127,7 @@ export default function LogisticsPage() {
   const [repId, setRepId] = useState('');
   const [busy, setBusy] = useState(false);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [copiedPay, setCopiedPay] = useState(false);
   const [copiedBrief, setCopiedBrief] = useState(false);
 
   // Status-action modals
@@ -285,6 +293,25 @@ export default function LogisticsPage() {
                   <div className="flex items-center justify-between"><dt className="text-faint">Area</dt><dd className="font-medium text-ink">{selected.areaName ?? '—'}</dd></div>
                   <div className="flex items-center justify-between"><dt className="text-faint">Scheduled pickup</dt><dd className="font-medium text-ink">{selected.scheduledPickupAt ? formatDateTime(selected.scheduledPickupAt) : '—'}</dd></div>
                   <div className="flex items-start justify-between gap-3"><dt className="text-faint">Wash-rep</dt><dd className="text-right font-medium text-ink">{selected.repName ?? '—'}{selected.repPhone && <span className="text-faint"> ({selected.repPhone})</span>}</dd></div>
+                  {selected.paymentLink && (
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="text-faint">Payment link</dt>
+                      <dd className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(selected.paymentLink!.shareUrl);
+                            setCopiedPay(true);
+                            setTimeout(() => setCopiedPay(false), 1500);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs font-medium text-ink transition-colors hover:bg-section"
+                        >
+                          {copiedPay ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy link</>}
+                        </button>
+                        <div className="mt-1 text-xs text-faint">{PAY_LINK_LABEL[selected.paymentLink.status]} · ₦{selected.paymentLink.amountNaira.toLocaleString()}</div>
+                      </dd>
+                    </div>
+                  )}
                 </dl>
 
                 {/* ── Rider brief: the two stops in travel order, with map pins ── */}

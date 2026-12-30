@@ -387,6 +387,15 @@ export type Order = {
   logisticsCounterparty?: { name?: string; phone?: string; address?: string; latitude?: number; longitude?: number } | null;
   readyToDeliverAt?: string | null;
   trackingToken?: string | null;
+  // Shareable payment link for the order (null if none was ever created).
+  paymentLink?: {
+    shareUrl: string;
+    token: string;
+    status: 'active' | 'paid' | 'expired' | 'cancelled';
+    purpose: 'self' | 'sponsor';
+    amountNaira: number;
+    expiresAt: string;
+  } | null;
   parentOrderId?: string | null;
   mobilityFeeWp?: number | null;
   pricingSnapshot?: {
