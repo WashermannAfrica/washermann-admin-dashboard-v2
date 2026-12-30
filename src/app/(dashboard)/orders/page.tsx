@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ShoppingBag, Check, X, Plus, Clock, AlertTriangle } from 'lucide-react';
+import { ShoppingBag, Check, X, Plus, Clock, AlertTriangle, Copy } from 'lucide-react';
 import { StatBlock } from '@/components/ui/PageKpi';
 import { Section, Panel } from '@/components/ui/Section';
 import { DataTable, Column } from '@/components/ui/DataTable';
@@ -60,6 +60,13 @@ const prettyFlow = (f?: string) =>
   : f ? pretty(f) : '—';
 const TERMINAL = ['completed', 'cancelled', 'delivered'];
 
+const PAY_LINK_LABEL: Record<'active' | 'paid' | 'expired' | 'cancelled', string> = {
+  active: 'Active',
+  paid: 'Paid',
+  expired: 'Expired',
+  cancelled: 'Cancelled',
+};
+
 export default function OrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [total, setTotal] = useState(0);
@@ -68,6 +75,8 @@ export default function OrdersPage() {
   const [selected, setSelected] = useState<Order | null>(null);
   const [timeline, setTimeline] = useState<OrderTimelineEntry[]>([]);
   const [busy, setBusy] = useState(false);
+  const [copiedPay, setCopiedPay] = useState(false);
+  const [payLink, setPayLink] = useState<NonNullable<Order['paymentLink']> | null>(null);
 
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
 
@@ -144,6 +153,17 @@ const repSub = (r: RepLite) =>
       .get<ApiResponse<OrderTimelineEntry[]>>(`/orders/${selected.id}/history`)
       .then((res) => setTimeline(Array.isArray(res.data.data) ? res.data.data : []))
       .catch(() => setTimeline([]));
+  }, [selected]);
+
+  // The shareable payment link is detail-only (not on the list row), so fetch it
+  // when a drawer opens rather than carry an extra query on every list row.
+  useEffect(() => {
+    if (!selected) { setPayLink(null); return; }
+    setPayLink(null);
+    api
+      .get<ApiResponse<Order>>(`/orders/${selected.id}`)
+      .then((res) => setPayLink(res.data.data?.paymentLink ?? null))
+      .catch(() => setPayLink(null));
   }, [selected]);
 
   async function submitAdminAction() {
@@ -377,6 +397,27 @@ const repSub = (r: RepLite) =>
                     <div className="flex items-center justify-between">
                       <dt className="text-faint">Delivery deadline</dt>
                       <dd className="font-medium text-ink">{formatDateTime(selected.deliveryDeadline)}</dd>
+                    </div>
+                  )}
+                  {payLink && (
+                    <div className="flex items-start justify-between gap-3">
+                      <dt className="text-faint">Payment link</dt>
+                      <dd className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(payLink.shareUrl);
+                            setCopiedPay(true);
+                            setTimeout(() => setCopiedPay(false), 1500);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs font-medium text-ink transition-colors hover:bg-section"
+                        >
+                          {copiedPay ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy link</>}
+                        </button>
+                        <div className="mt-1 text-xs text-faint">
+                          {PAY_LINK_LABEL[payLink.status]} · ₦{payLink.amountNaira.toLocaleString()}
+                        </div>
+                      </dd>
                     </div>
                   )}
                   <div className="flex items-start justify-between gap-3">
